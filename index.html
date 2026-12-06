@@ -2898,6 +2898,10 @@
           <label for="pAtivo">Produto ativo (aparece no site)</label>
         </div>
         <div class="form-checkbox">
+          <input type="checkbox" id="pSoLoja" />
+          <label for="pSoLoja">Só na loja — vende no PDV, mas não aparece no site (perecíveis, lanches, doses)</label>
+        </div>
+        <div class="form-checkbox">
           <input type="checkbox" id="pDestaque" />
           <label for="pDestaque">Destaque (entra na vitrine "Destaques" da home)</label>
         </div>
@@ -3259,7 +3263,7 @@
     productsLoading = true;
     try {
       // Carregamento progressivo por id para evitar OFFSET caro e abrir a tela rápido.
-      var COLS = 'id,nome,codigo,codigo_barras,marca,descricao,preco,preco_pix,preco_promocional,categoria_id,subcategoria,estoque,ativo,destaque,imagem_url,criado_em';
+      var COLS = 'id,nome,codigo,codigo_barras,marca,descricao,preco,preco_pix,preco_promocional,categoria_id,subcategoria,estoque,ativo,destaque,so_loja,imagem_url,criado_em';
       var CHUNK_SIZE = 200;
 
       var firstRes = await sb.from('produtos').select(COLS).order('id', { ascending: false }).limit(CHUNK_SIZE);
@@ -6003,6 +6007,7 @@
     document.getElementById('pImagem').value = p.imagem_url || '';
     document.getElementById('pDescricao').value = p.descricao || '';
     document.getElementById('pAtivo').checked = !!p.ativo;
+    document.getElementById('pSoLoja').checked = !!p.so_loja;
     document.getElementById('pDestaque').checked = false; // destaque desativado na cópia
     document.getElementById('pSubcategoria').value = p.subcategoria || '';
     atualizarSubcats();
@@ -6118,6 +6123,7 @@
     document.getElementById('pImagem').value = p.imagem_url || '';
     document.getElementById('pDescricao').value = p.descricao || '';
     document.getElementById('pAtivo').checked = !!p.ativo;
+    document.getElementById('pSoLoja').checked = !!p.so_loja;
     document.getElementById('pDestaque').checked = !!p.destaque;
     document.getElementById('pSubcategoria').value = p.subcategoria || '';
     atualizarSubcats();
@@ -6212,6 +6218,7 @@
       descricao: document.getElementById('pDescricao').value.trim() || null,
       ativo: document.getElementById('pAtivo').checked,
       destaque: document.getElementById('pDestaque').checked,
+      so_loja: document.getElementById('pSoLoja').checked,
       subcategoria: sub,
     };
 
