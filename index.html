@@ -1614,6 +1614,7 @@
           <select id="prodVitrineFilter" onchange="renderProducts()" title="Vitrine de destaques da home" style="background:var(--bg-soft);border:1px solid var(--line);color:var(--text);padding:10px 14px;font-family:'JetBrains Mono',monospace;font-size:11px;letter-spacing:0.1em;min-width:150px;">
             <option value="">TODA A VITRINE</option>
             <option value="destaque">★ Só destaques</option>
+            <option value="ifood">🛵 No iFood</option>
             <option value="promo">% Só promoções</option>
           </select>
           <span id="prodCount" class="mono" style="color:var(--text-faint);font-size:11px;padding:10px 0;white-space:nowrap;"></span>
@@ -2901,6 +2902,12 @@
           <input type="checkbox" id="pSoLoja" />
           <label for="pSoLoja">Só na loja — vende no PDV, mas não aparece no site (perecíveis, lanches, doses)</label>
         </div>
+        <div class="form-checkbox" style="align-items:center;flex-wrap:wrap;gap:8px;">
+          <input type="checkbox" id="pNoIfood" onchange="atualizarIfoodHint()" />
+          <label for="pNoIfood" style="color:#ea1d2c;">🛵 Vende no iFood</label>
+          <input type="text" id="pPrecoIfood" placeholder="Preço no iFood (ex: 15,00)" oninput="atualizarIfoodHint()" style="max-width:190px;" />
+          <small id="pIfoodHint" style="flex-basis:100%;color:var(--text-faint);font-size:11px;"></small>
+        </div>
         <div class="form-checkbox">
           <input type="checkbox" id="pDestaque" />
           <label for="pDestaque">Destaque (entra na vitrine "Destaques" da home)</label>
@@ -3263,7 +3270,7 @@
     productsLoading = true;
     try {
       // Carregamento progressivo por id para evitar OFFSET caro e abrir a tela rápido.
-      var COLS = 'id,nome,codigo,codigo_barras,marca,descricao,preco,preco_pix,preco_promocional,categoria_id,subcategoria,estoque,ativo,destaque,so_loja,imagem_url,criado_em';
+      var COLS = 'id,nome,codigo,codigo_barras,marca,descricao,preco,preco_pix,preco_promocional,categoria_id,subcategoria,estoque,ativo,destaque,so_loja,no_ifood,preco_ifood,imagem_url,criado_em';
       var CHUNK_SIZE = 200;
 
       var firstRes = await sb.from('produtos').select(COLS).order('id', { ascending: false }).limit(CHUNK_SIZE);
@@ -4746,7 +4753,7 @@
         : (c === 'manual'
           ? '<span style="background:rgba(201,169,97,0.12);color:var(--gold);border:1px solid rgba(201,169,97,0.3);padding:2px 7px;font-size:9px;font-family:\'JetBrains Mono\',monospace;">★ MANUAL</span>'
           : '<span style="background:rgba(96,165,250,0.1);color:#60a5fa;border:1px solid rgba(96,165,250,0.2);padding:2px 7px;font-size:9px;font-family:\'JetBrains Mono\',monospace;">🌐 SITE</span>');
-      var pagMap = { pix: '◆ Pix', cartao: '▣ Cartão', dinheiro: '$ Dinheiro', pagar_retirada: '⬡ Retirada' };
+      var pagMap = { pix: '◆ Pix', cartao: '▣ Cartão', dinheiro: '$ Dinheiro', pagar_retirada: '⬡ Retirada', ifood: '🛵 iFood' };
       var pag = pagMap[o.forma_pagamento] || o.forma_pagamento || '—';
       return '<tr onclick="openOrderDetail(' + o.id + ')" style="cursor:pointer;">' +
         '<td><div class="order-num">#' + o.numero + '</div><div class="order-date">' + fmtDate(o.criado_em) + '</div><div style="margin-top:4px;">' + canalBadge + '</div></td>' +
@@ -5830,6 +5837,7 @@
         '<div contenteditable="true" onblur="salvarInline(' + p.id + ',\'preco\',this.textContent)" style="color:var(--gold);font-weight:600;outline:none;border-bottom:1px dashed transparent;' + (emPromocao(p) ? 'text-decoration:line-through;opacity:0.6;' : '') + '" onmouseenter="this.style.borderBottomColor=\'var(--gold)\'" onmouseleave="this.style.borderBottomColor=\'transparent\'">' + Number(p.preco || 0).toFixed(2) + '</div>' +
         (emPromocao(p) ? '<span class="dim" style="color:var(--orange);">PROMO: ' + fmt(p.preco_promocional) + ' (-' + descontoPercent(p) + '%)</span>' : '') +
         (p.preco_pix ? '<span class="dim">PIX: ' + fmt(p.preco_pix) + '</span>' : '') +
+        (p.no_ifood ? '<span class="dim" style="color:#ea1d2c;">🛵 IFOOD: ' + fmt(p.preco_ifood || p.preco) + '</span>' : '') +
       '</td>' +
       '<td>' +
         '<div contenteditable="true" onblur="salvarInline(' + p.id + ',\'estoque\',this.textContent)" style="' + ((!p.estoque || p.estoque <= 0) ? 'color:var(--red)' : '') + ';outline:none;border-bottom:1px dashed transparent;" onmouseenter="this.style.borderBottomColor=\'var(--gold)\'" onmouseleave="this.style.borderBottomColor=\'transparent\'">' + (p.estoque || 0) + '</div>' +
@@ -5861,6 +5869,7 @@
     if (estF === 'sem') list = list.filter(function(p) { return !p.estoque || p.estoque <= 0; });
     if (vitF === 'destaque') list = list.filter(function(p) { return !!p.destaque; });
     if (vitF === 'promo') list = list.filter(emPromocao);
+    if (vitF === 'ifood') list = list.filter(function(p) { return !!p.no_ifood; });
 
     var countEl = document.getElementById('prodCount');
     if (countEl) countEl.textContent = list.length + ' produtos';
@@ -5986,6 +5995,20 @@
   // ============================================
   // DUPLICAR PRODUTO
   // ============================================
+  // Quanto sobra do preço do iFood depois da taxa do app (configuracoes.ifood_taxa_percent).
+  var IFOOD_TAXA = 26.2;
+  function atualizarIfoodHint() {
+    var el = document.getElementById('pIfoodHint'); if (!el) return;
+    var v = parseFloat((document.getElementById('pPrecoIfood').value || '').replace(',', '.'));
+    if (!(v > 0)) { el.textContent = document.getElementById('pNoIfood').checked ? 'Sem preço próprio: no iFood vale o preço normal.' : ''; return; }
+    var liq = v * (1 - IFOOD_TAXA / 100);
+    el.textContent = 'Taxa do iFood ≈ ' + String(IFOOD_TAXA).replace('.', ',') + '% · fica pra loja ≈ R$ ' + liq.toFixed(2).replace('.', ',') + ' por unidade';
+  }
+  sb.from('configuracoes').select('valor').eq('chave', 'ifood_taxa_percent').maybeSingle().then(function(r) {
+    var n = r && r.data && parseFloat(String(r.data.valor).replace(',', '.'));
+    if (n > 0 && n < 100) IFOOD_TAXA = n;
+  });
+
   async function duplicarProd(id) {
     var p = allProducts.find(function(x) { return x.id === id; });
     if (!p) return;
@@ -6008,6 +6031,9 @@
     document.getElementById('pDescricao').value = p.descricao || '';
     document.getElementById('pAtivo').checked = !!p.ativo;
     document.getElementById('pSoLoja').checked = !!p.so_loja;
+    document.getElementById('pNoIfood').checked = !!p.no_ifood;
+    document.getElementById('pPrecoIfood').value = p.preco_ifood ? String(p.preco_ifood).replace('.', ',') : '';
+    atualizarIfoodHint();
     document.getElementById('pDestaque').checked = false; // destaque desativado na cópia
     document.getElementById('pSubcategoria').value = p.subcategoria || '';
     atualizarSubcats();
@@ -6124,6 +6150,9 @@
     document.getElementById('pDescricao').value = p.descricao || '';
     document.getElementById('pAtivo').checked = !!p.ativo;
     document.getElementById('pSoLoja').checked = !!p.so_loja;
+    document.getElementById('pNoIfood').checked = !!p.no_ifood;
+    document.getElementById('pPrecoIfood').value = p.preco_ifood ? String(p.preco_ifood).replace('.', ',') : '';
+    atualizarIfoodHint();
     document.getElementById('pDestaque').checked = !!p.destaque;
     document.getElementById('pSubcategoria').value = p.subcategoria || '';
     atualizarSubcats();
@@ -6219,6 +6248,8 @@
       ativo: document.getElementById('pAtivo').checked,
       destaque: document.getElementById('pDestaque').checked,
       so_loja: document.getElementById('pSoLoja').checked,
+      no_ifood: document.getElementById('pNoIfood').checked,
+      preco_ifood: (function() { var v = parseFloat((document.getElementById('pPrecoIfood').value || '').replace(',', '.')); return v > 0 ? v : null; })(),
       subcategoria: sub,
     };
 
@@ -6841,7 +6872,7 @@
   }
 
   function renderPagamentos(atual) {
-    var mapa = { pix: '◆ Pix', cartao: '▣ Cartão', dinheiro: '$ Dinheiro', pagar_retirada: '⬡ Pagar na retirada' };
+    var mapa = { pix: '◆ Pix', cartao: '▣ Cartão', dinheiro: '$ Dinheiro', pagar_retirada: '⬡ Pagar na retirada', ifood: '🛵 iFood' };
     var acc = {};
     atual.faturados.forEach(function(o) {
       var k = o.forma_pagamento || 'outro';
@@ -9014,7 +9045,7 @@
   }
   var VR_FORMA = {
     dinheiro: 'Loja · 💵 Dinheiro', pix: 'Loja · ◆ Pix', debito: 'Loja · ▣ Débito', credito: 'Loja · ▣ Crédito',
-    site_pix: 'Site · Pix', site_cartao: 'Site · Cartão', 'site_?': 'Site · não informado'
+    ifood: '🛵 iFood', site_pix: 'Site · Pix', site_cartao: 'Site · Cartão', 'site_?': 'Site · não informado'
   };
   function vrBarra(valor, max, cor) {
     var w = max > 0 ? Math.max(2, Math.round(valor / max * 100)) : 0;

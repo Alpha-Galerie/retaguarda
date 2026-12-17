@@ -1,0 +1,42 @@
+# iFood
+
+Loja aberta no iFood em 17/12/2026. Este arquivo registra como o iFood está ligado ao sistema
+(PDV + retaguarda + banco). A fonte da verdade é o banco: produtos.no_ifood e produtos.preco_ifood.
+
+## Como funciona no dia a dia
+
+1. **Cadastro do produto (retaguarda → Produtos → Editar):** marque **🛵 Vende no iFood** e preencha
+   **Preço no iFood**. O formulário mostra quanto sobra depois da taxa. Na lista de produtos, o filtro
+   **🛵 No iFood** mostra só o que está no app.
+2. **Pedido chegou pelo iFood (PDV, no balcão):** lance os itens e aperte **🛵 PEDIDO IFOOD**.
+   Os preços viram os do iFood, pede o **número do pedido no iFood** (não deixa lançar o mesmo duas vezes),
+   e a venda baixa o estoque como qualquer outra.
+3. **Caixa:** o iFood **não entra na conferência da gaveta** (o dinheiro vem no repasse do iFood).
+   O relatório do caixa mostra à parte: total iFood, nº de pedidos, taxa estimada e repasse aproximado.
+4. **Retaguarda → Pedidos / Relatório de vendas:** o pedido aparece com origem `ifood` e forma "🛵 iFood".
+
+## Configurações (tabela `configuracoes`)
+
+| Chave | Valor | Para quê |
+|---|---|---|
+| `ifood_taxa_percent` | 26.2 | Taxa do iFood por venda (Plano Entrega ≈ 26,2%; Básico ≈ 15,2%). Ajuste se o contrato for outro. |
+| `ifood_descricao` | texto de 375 caracteres | Descrição da loja no app (limite 400). |
+
+## Catálogo no iFood (17/12/2026)
+
+| ID | Produto | Preço loja | **Preço iFood** |
+|---|---|---|---|
+| 634 | Heineken lata 350ml | R$ 15 | **R$ 15** |
+| 635 | Corona lata 350ml | R$ 15 | **R$ 15** |
+| 758 | Brahma lata 350ml | R$ 10 | **R$ 10** |
+| 408 | Água mineral 510ml | R$ 5 | **R$ 8** |
+| 768 | Macarrão Parati parafuso 400g | R$ 7 | **R$ 12** |
+| — | Vodka Smirnoff 998ml | não cadastrada no sistema | **R$ 80** (cadastrar) |
+
+Estratégia: preço cheio mais alto na entrada, para depois rodar campanhas de desconto do iFood.
+
+## Próximo passo (integração automática)
+
+Hoje o pedido do iFood é lançado à mão no PDV. Para os pedidos caírem sozinhos no PDV e o estoque/preço
+subir sozinho para o iFood, é preciso a **API de parceiros do iFood (Merchant API)**: cadastro no Portal do
+Desenvolvedor iFood, um app aprovado e as credenciais (client id/secret) da loja.
