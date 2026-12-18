@@ -38,10 +38,25 @@ async function registrar(acao: string, ok: boolean, detalhe: unknown) {
   await db.from('ifood_eventos').insert({ acao, ok, detalhe })
 }
 
+// Token do iFood reaproveitado até perto de expirar (o iFood pede para não
+// gerar um novo a cada chamada). Fica em memória e em ifood_privado.
+// Vale só para o mesmo IFOOD_CLIENT_ID: trocar de aplicativo gera token novo.
+let tokenMem: { t: string; exp: number; c: string } | null = null
+
 async function token(): Promise<string> {
+  const agora = Date.now()
   const clientId = Deno.env.get('IFOOD_CLIENT_ID')
   const clientSecret = Deno.env.get('IFOOD_CLIENT_SECRET')
   if (!clientId || !clientSecret) throw new Error('Segredos IFOOD_CLIENT_ID / IFOOD_CLIENT_SECRET não configurados')
+  const valido = (j: typeof tokenMem) => !!j?.t && j.c === clientId && j.exp - agora > 5 * 60_000
+  if (valido(tokenMem)) return tokenMem!.t
+  const { data: salvo } = await db.from('ifood_privado').select('valor').eq('chave', 'token').maybeSingle()
+  if (salvo?.valor) {
+    try {
+      const j = JSON.parse(salvo.valor)
+      if (valido(j)) { tokenMem = j; return j.t }
+    } catch { /* gera outro */ }
+  }
   const r = await fetch(API + '/authentication/v1.0/oauth/token', {
     method: 'POST',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
@@ -51,17 +66,24 @@ async function token(): Promise<string> {
   if (!r.ok) throw new Error(`Autenticação no iFood falhou (${r.status}): ${txt.slice(0, 300)}`)
   const j = JSON.parse(txt)
   if (!j.accessToken) throw new Error('iFood não devolveu accessToken')
-  return j.accessToken as string
+  tokenMem = { t: j.accessToken, exp: agora + (Number(j.expiresIn) || 3600) * 1000, c: clientId }
+  await db.from('ifood_privado').upsert({ chave: 'token', valor: JSON.stringify(tokenMem) })
+  return tokenMem.t
 }
 
 async function get(tk: string, path: string) { return chamar(tk, 'GET', path) }
 
-async function chamar(tk: string, method: string, path: string, corpo?: unknown) {
+async function chamar(tk: string, method: string, path: string, corpo?: unknown, repetiu = false) {
   const r = await fetch(API + path, {
     method,
     headers: { Authorization: 'Bearer ' + tk, ...(corpo !== undefined ? { 'Content-Type': 'application/json' } : {}) },
     body: corpo !== undefined ? JSON.stringify(corpo) : undefined,
   })
+  if (r.status === 401 && !repetiu) {
+    tokenMem = null
+    await db.from('ifood_privado').delete().eq('chave', 'token')
+    return chamar(await token(), method, path, corpo, true)
+  }
   const txt = await r.text()
   let body: unknown = txt
   try { body = txt ? JSON.parse(txt) : null } catch { /* texto */ }
