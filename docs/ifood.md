@@ -59,3 +59,14 @@ Na aba **Cardápio → PDV** do Portal do Parceiro cada item tem um "código PDV
 - Resultado por item em `ifood_itens` (coluna `erro`), resumo em `ifood_eventos`.
 - Enviar de novo atualiza os mesmos itens, sem duplicar.
 - 18/12/2026: 144 itens enviados para a loja de teste MKT-v1, 0 falhas.
+
+## Pedidos do iFood no PDV (automático)
+
+- A cada 30 s o banco (pg_cron `ifood-polling`) busca os eventos no iFood. Isso também mantém a loja aberta no app.
+- Os pedidos ficam em `ifood_pedidos`.
+- No PDV, o botão **🛵 iFood** pisca e toca um som quando chega pedido novo.
+  - **Aceitar**: lança a venda (forma iFood, baixa o estoque, fora da gaveta) e confirma no iFood.
+  - **Pronto p/ retirada**: quando o iFood entrega. **Saiu p/ entrega**: quando a entrega é nossa.
+  - **Cancelar/Recusar**: usa os motivos do próprio iFood.
+- Se o iFood cancelar, a venda é cancelada sozinha e o estoque volta.
+- Cada ação fica em `ifood_eventos`; o erro de um pedido aparece no card do PDV.

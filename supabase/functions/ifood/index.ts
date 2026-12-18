@@ -16,6 +16,10 @@
 //               segundo plano; o resultado de cada item fica em
 //               public.ifood_itens e o resumo em public.ifood_eventos.
 //               dados.limite = N envia só os N primeiros (teste).
+//   polling   : (pg_cron, 30 s) lê os eventos de pedidos, grava em
+//               public.ifood_pedidos e confirma o recebimento (acknowledgment).
+//   pedido    : dados { order_id, acao: confirm|readyToPickup|dispatch|
+//               requestCancellation, motivo?, motivo_texto? } — ação do PDV.
 // Toda chamada fica registrada em public.ifood_eventos (sem segredos).
 // =====================================================================
 
@@ -165,6 +169,95 @@ async function catalogo(limite?: number) {
   return { loja: loja.nome, catalogId, enviados: ok, falhas, total: (prods || []).length, erros }
 }
 
+// ── Pedidos ─────────────────────────────────────────────────────────────
+const STATUS: Record<string, string> = {
+  PLC: 'PLACED', CFM: 'CONFIRMED', SPS: 'PREPARATION_STARTED', RTP: 'READY_TO_PICKUP',
+  DSP: 'DISPATCHED', CON: 'CONCLUDED', CAN: 'CANCELLED',
+}
+const ORDEM = ['PLACED', 'CONFIRMED', 'PREPARATION_STARTED', 'READY_TO_PICKUP', 'DISPATCHED', 'CONCLUDED', 'CANCELLED']
+const avanca = (de: string | null | undefined, para: string) =>
+  !de || para === 'CANCELLED' || (de !== 'CANCELLED' && de !== 'CONCLUDED' && ORDEM.indexOf(para) > ORDEM.indexOf(de))
+
+type Evento = { id: string; code?: string; fullCode?: string; orderId: string; merchantId?: string }
+
+async function gravarPedido(tk: string, orderId: string) {
+  const d = await get(tk, `/order/v1.0/orders/${orderId}`)
+  if (!d.ok) throw new Error(`Pedido ${orderId} (${d.status}): ${curto(d.body)}`)
+  // deno-lint-ignore no-explicit-any
+  const o = d.body as any
+  const motivos = await get(tk, `/order/v1.0/orders/${orderId}/cancellationReasons`)
+  await db.from('ifood_pedidos').upsert({
+    order_id: orderId,
+    merchant_id: o?.merchant?.id ?? null,
+    display_id: o?.displayId ?? null,
+    tipo: o?.orderType ?? null,
+    entrega_por: o?.delivery?.deliveredBy ?? null,
+    cliente: o?.customer?.name ?? null,
+    total: o?.total?.orderAmount ?? null,
+    dados: o,
+    motivos_cancel: motivos.ok ? motivos.body : null,
+    atualizado_em: new Date().toISOString(),
+  }, { onConflict: 'order_id' })
+}
+
+async function polling() {
+  const tk = await token()
+  const r = await get(tk, '/order/v1.0/events:polling')
+  if (r.status === 204 || !r.body || (Array.isArray(r.body) && r.body.length === 0)) return { eventos: 0 }
+  if (!r.ok) throw new Error(`Polling (${r.status}): ${curto(r.body)}`)
+  const eventos = r.body as Evento[]
+  const lidos: { id: string }[] = []
+  const resumo: unknown[] = []
+  for (const e of eventos) {
+    const code = e.code || ''
+    try {
+      const { data: atual } = await db.from('ifood_pedidos').select('status').eq('order_id', e.orderId).maybeSingle()
+      if (!atual) await gravarPedido(tk, e.orderId)
+      const novo = STATUS[code]
+      if (novo && avanca(atual?.status ?? (novo === 'PLACED' ? null : 'PLACED'), novo)) {
+        await db.from('ifood_pedidos').update({ status: novo, atualizado_em: new Date().toISOString() }).eq('order_id', e.orderId)
+      } else if (code === 'CAR') {
+        await db.from('ifood_pedidos').update({ erro: 'O iFood recusou o pedido de cancelamento', acao_em_curso: null })
+          .eq('order_id', e.orderId)
+      }
+      lidos.push({ id: e.id })
+      resumo.push({ pedido: e.orderId, evento: e.fullCode || code })
+    } catch (err) {
+      // Sem acknowledgment: o iFood manda o evento de novo no próximo ciclo.
+      resumo.push({ pedido: e.orderId, evento: code, erro: err instanceof Error ? err.message : String(err) })
+    }
+  }
+  if (lidos.length) {
+    const ack = await chamar(tk, 'POST', '/order/v1.0/events/acknowledgment', lidos)
+    if (!ack.ok) resumo.push({ acknowledgment: ack.status, resp: curto(ack.body) })
+  }
+  return { eventos: eventos.length, confirmados: lidos.length, resumo }
+}
+
+const OTIMISTA: Record<string, string> = { confirm: 'CONFIRMED', readyToPickup: 'READY_TO_PICKUP', dispatch: 'DISPATCHED' }
+
+// deno-lint-ignore no-explicit-any
+async function acaoPedido(d: any) {
+  const id = String(d?.order_id || '')
+  const acao = String(d?.acao || '')
+  if (!id || !['confirm', 'readyToPickup', 'dispatch', 'requestCancellation'].includes(acao)) throw new Error('Ação inválida')
+  const tk = await token()
+  const corpo = acao === 'requestCancellation'
+    ? { reason: String(d?.motivo_texto || 'Cancelado pela loja').slice(0, 250), cancellationCode: String(d?.motivo || '') }
+    : undefined
+  const r = await chamar(tk, 'POST', `/order/v1.0/orders/${id}/${acao}`, corpo)
+  const agora = new Date().toISOString()
+  if (!r.ok) {
+    await db.from('ifood_pedidos').update({ acao_em_curso: null, erro: `iFood (${r.status}): ${curto(r.body)}`, atualizado_em: agora }).eq('order_id', id)
+    throw new Error(`${acao} ${id} (${r.status}): ${curto(r.body)}`)
+  }
+  const upd: Record<string, unknown> = { acao_em_curso: acao === 'requestCancellation' ? 'requestCancellation' : null, erro: null, atualizado_em: agora }
+  const { data: atual } = await db.from('ifood_pedidos').select('status').eq('order_id', id).maybeSingle()
+  if (OTIMISTA[acao] && avanca(atual?.status, OTIMISTA[acao])) upd.status = OTIMISTA[acao]
+  await db.from('ifood_pedidos').update(upd).eq('order_id', id)
+  return { pedido: id, acao, status: r.status }
+}
+
 Deno.serve(async (req) => {
   if (req.method !== 'POST') return json({ erro: 'use POST' }, 405)
   const { data: g } = await db.from('ifood_privado').select('valor').eq('chave', 'gatilho').maybeSingle()
@@ -176,6 +269,13 @@ Deno.serve(async (req) => {
     acao = String(body.acao || '')
     let res: unknown
     if (acao === 'merchants') res = await merchants()
+    else if (acao === 'polling') {
+      // A cada 30 s: só registra quando houve evento, para não lotar o log.
+      const p = await polling()
+      if (p.eventos > 0) await registrar('polling', true, p)
+      return json({ ok: true, ...p })
+    }
+    else if (acao === 'pedido') res = await acaoPedido(body?.dados)
     else if (acao === 'catalogo') {
       // Envio longo: responde já e termina em segundo plano.
       const limite = Number(body?.dados?.limite) || undefined
