@@ -46,3 +46,16 @@ Desenvolvedor iFood, um app aprovado e as credenciais (client id/secret) da loja
 Na aba **Cardápio → PDV** do Portal do Parceiro cada item tem um "código PDV". Hoje todos estão com
 `XGAHTQ`. Esse código precisa ser único por item e igual ao ID do produto aqui no sistema
 (coluna ID acima), para a integração saber qual produto baixar do estoque.
+
+## Envio automático do catálogo (API iFood)
+
+- Rodar: `select public.ifood_chamar('catalogo');` (teste: `'{"limite":3}'`).
+- Envia todos os produtos com `no_ifood = true` para a loja marcada como ativa em `ifood_merchants`, com:
+  - categoria (`ifood_categoria_de`);
+  - nome;
+  - `preco_ifood`;
+  - código PDV = id do produto;
+  - estoque (disponível se > 0).
+- Resultado por item em `ifood_itens` (coluna `erro`), resumo em `ifood_eventos`.
+- Enviar de novo atualiza os mesmos itens, sem duplicar.
+- 18/12/2026: 144 itens enviados para a loja de teste MKT-v1, 0 falhas.
