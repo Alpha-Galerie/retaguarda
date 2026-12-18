@@ -29,9 +29,9 @@ Loja aberta no iFood em 17/12/2026. Este arquivo registra como o iFood está lig
 | 634 | Heineken lata 350ml | R$ 15 | **R$ 15** |
 | 635 | Corona lata 350ml | R$ 15 | **R$ 15** |
 | 758 | Brahma lata 350ml | R$ 10 | **R$ 10** |
-| 408 | Água mineral 510ml | R$ 5 | **R$ 8** |
-| 768 | Macarrão Parati parafuso 400g | R$ 7 | **R$ 12** |
-| — | Vodka Smirnoff 998ml | não cadastrada no sistema | **R$ 80** (cadastrar) |
+| 408 | Água mineral 510ml (no iFood: Minalba 500ml) | R$ 5 | **R$ 8** |
+| 768 | Macarrão Parati parafuso 400g (no iFood: "Caseiro Parati 500g") | R$ 7 | **R$ 12** |
+| 647 | Vodka Orloff 1L | R$ 100 | a definir (sem preço iFood = usa o da loja) |
 
 Estratégia: preço cheio mais alto na entrada, para depois rodar campanhas de desconto do iFood.
 
@@ -40,3 +40,9 @@ Estratégia: preço cheio mais alto na entrada, para depois rodar campanhas de d
 Hoje o pedido do iFood é lançado à mão no PDV. Para os pedidos caírem sozinhos no PDV e o estoque/preço
 subir sozinho para o iFood, é preciso a **API de parceiros do iFood (Merchant API)**: cadastro no Portal do
 Desenvolvedor iFood, um app aprovado e as credenciais (client id/secret) da loja.
+
+## Código PDV no iFood
+
+Na aba **Cardápio → PDV** do Portal do Parceiro cada item tem um "código PDV". Hoje todos estão com
+`XGAHTQ`. Esse código precisa ser único por item e igual ao ID do produto aqui no sistema
+(coluna ID acima), para a integração saber qual produto baixar do estoque.
